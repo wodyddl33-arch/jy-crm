@@ -121,7 +121,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;}
     </div>
     <div class="login-sub">제이와이경영지원센터 전용 시스템</div>
     <div class="login-err" id="login-err"></div>
-    <input class="login-inp" type="password" id="login-pw" placeholder="관리자 비밀번호" onkeydown="if(event.key==='Enter')doLogin()">
+    <input class="login-inp" type="email" id="login-email" placeholder="이메일" autocomplete="username">
+    <input class="login-inp" type="password" id="login-pw" placeholder="비밀번호" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
     <button class="login-btn login-btn-admin" onclick="doLogin()">🔐 관리자로 로그인</button>
   </div>
 </div>
@@ -787,7 +788,9 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;}
 /* ====== Supabase 설정 ====== */
 const SUPA_URL = 'https://lxascfdyqxywzvwmldhs.supabase.co';
 const SUPA_KEY = 'sb_publishable_nHtIr-pb90c51W3j2kXvzw_AO45-BEc';
-const supa = supabase.createClient(SUPA_URL, SUPA_KEY);
+const supa = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true } });
+let AUTH_TOKEN = '';
+supa.auth.onAuthStateChange((ev, s) => { AUTH_TOKEN = s ? s.access_token : ''; });
 
 /* ====== 로컬 fallback DB ====== */
 const DB = {
@@ -876,21 +879,27 @@ let clients = DB.get('clients'); let txList = DB.get('txList');
 let cliEditId = null; let txEditId = null; let cliFilter = '전체'; let txMonth = '전체'; let txTypeFilter = '전체'; let importedList = [];
 
 /* ====== 로그인 ====== */
-const ADMIN_PW = '120349';
 let isGuest = false;
 
-function doLogin(){
+async function doLogin(){
+  const email=document.getElementById('login-email').value.trim();
   const pw=document.getElementById('login-pw').value;
-  if(pw===ADMIN_PW){
-    document.getElementById('login-page').style.display='none';
-    document.getElementById('guest-badge').style.display='none';
-    isGuest=false;
-    sessionStorage.setItem('jy_auth','admin');
-  } else {
-    document.getElementById('login-err').textContent='비밀번호가 올바르지 않습니다.';
-    document.getElementById('login-pw').value='';
+  const errEl=document.getElementById('login-err');
+  errEl.textContent='';
+  if(!email||!pw){ errEl.textContent='이메일과 비밀번호를 입력해 주세요.'; return; }
+  const {data,error}=await supa.auth.signInWithPassword({email:email,password:pw});
+  document.getElementById('login-pw').value='';
+  if(error||!data||!data.session){
+    errEl.textContent='이메일 또는 비밀번호가 올바르지 않습니다.';
     document.getElementById('login-pw').focus();
+    return;
   }
+  AUTH_TOKEN=data.session.access_token;
+  document.getElementById('login-page').style.display='none';
+  document.getElementById('guest-badge').style.display='none';
+  isGuest=false;
+  sessionStorage.setItem('jy_auth','admin');
+  await startApp();
 }
 
 function applyGuestMode(){
@@ -919,22 +928,29 @@ function applyGuestMode(){
 }
 
 window.addEventListener('load', async () => {
-  // 세션 복원
-  const _auth = sessionStorage.getItem('jy_auth');
-  if(_auth === 'admin'){
+  // 세션 복원 (탭을 닫으면 로그인이 풀림)
+  const {data:{session}} = await supa.auth.getSession();
+  if(session){
+    AUTH_TOKEN=session.access_token;
     document.getElementById('login-page').style.display='none';
     document.getElementById('guest-badge').style.display='none';
     isGuest=false;
+    await startApp();
   } else {
     sessionStorage.removeItem('jy_auth');
   }
+});
+
+let _appStarted=false;
+async function startApp(){
+  if(_appStarted) return;
+  _appStarted=true;
   showLoading();
   await supaLoad();
   hideLoading();
-  if (!clients.length) initSampleClients();
-  if (!txList.length)  initSampleTx();
   initCal(); refreshAll();
-});
+  initLandingBadge();
+}
 
 function refreshAll() { renderDash(); renderClients(); renderRevAll(); updateBadge(); }
 function updateBadge() { document.getElementById('nb-cli').textContent = clients.length; }
@@ -1023,12 +1039,8 @@ function goSubPage(id, btn) {
   btn.classList.add('on');
 }
 
-function initSampleClients() {
-  clients = [{ id:'c1', name:'대우에프앤비', ceo:'이춘수', industry:'제조 및 도소매', phone:'010-6672-6134', bizno:'215-87-24212', corpno:'110111-4045616', opendate:'2009년 4월 1일', bizdetail:'식품_멸치김 하나로마트 납품', address:'서울 송파구 양재대로 932(1층)', factory:'경기도 하남시 서하남로47번길 260', renttype:'임차', rentInfo:'4500/420', rev23:'32800', rev24:'15000', rev25:'13700', revnow:'2026년 현재 3.5억 / 올해 예상 15억', nice:808, kcb:667, loan:'운전: 1억 (소진공 재단, 2024.09)\n시설: -', ceoaddr:'서울 강동구 상암로 11, 109동 604호', ceoRent:'자가', ceoDeposit:0, ceoMonthly:0, ceoJeonse:0, ceobirth:'1954-05-23', ceoage:'일반', woman:false, career:0, email:'leesu1257@naver.com', employees:9, insured:9, size:'소기업', machine:'유', machineDetail:'냉동창고 1동', hasPatent:false, hasTech:false, hasSmart:false, hasHire:false, export:false, manager:'정병훈 과장', managerph:'010-9066-6259', taxoffice:'가나세무사 010-2534-4451', jumin:'540523-1046813', account:'', idPersonal:'', idCorp:'', idSbc:'', idSme:'', idSinbo:'', idKibo:'daewoosf92', idEtc:'', pwPersonal:'chunsu#1257', pwCorp:'eodn3898**', pwSbc:'', pwSme:'', pwSinbo:'', pwKibo:'eodn3898**', pwEtc:'', purpose:'운전', fundsize:20000, source:'광고', status:'진행중', feerate:'3.3', mouratio:'', contractdate:'2025-06-01', expirydate:'2026-06-01', contractfee:110, feepaid:'완료', actualFunds:[{name:'소상공인진흥공단 일반경영안정자금', amount:5000, feeRate:3.3, feeAmt:165, date:'2025-07-15', status:'실행완료'}], memo:'이전 대표가 풀무원 납품하는게 있었음\n하나로마트 거래처: 양재 수원 성남 창동 고양 양주', folders:[] }]; DB.set('clients', clients);
-}
-function initSampleTx() {
-  txList = [{id:'tx1',date:'2025-05-20',type:'수입',item:'샘플(당근)',payment:'현금',mou:'없음',jjkRatio:0,amount:2191200,cardFee:0,jjkAmt:0,netAmount:2191200,category:'',note:''}]; DB.set('txList', txList);
-}
+function initSampleClients() { clients = []; }
+function initSampleTx() { txList = []; }
 
 function renderDash() {
   const now = new Date();
@@ -1518,7 +1530,7 @@ async function handleUpload(inp, fid, folderName){ if(isGuest){alert('게스트 
       const {error} = await supa.storage.from('jy-files').upload(path, file, {upsert:true});
       if(error) throw error;
       const {data:urlData} = supa.storage.from('jy-files').getPublicUrl(path);
-      el.innerHTML=`<span>📄</span><a href="${urlData.publicUrl}" target="_blank" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ac);text-decoration:none;">${file.name}</a><button onclick="deleteFile('${path}',this.closest('.ffile'))" style="background:none;border:none;color:var(--rs);cursor:pointer;font-size:11px;padding:0 2px;">🗑️</button>`;
+      el.innerHTML=`<span>📄</span><a href="#" onclick="openFile('${path}');return false;" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ac);text-decoration:none;">${file.name}</a><button onclick="deleteFile('${path}',this.closest('.ffile'))" style="background:none;border:none;color:var(--rs);cursor:pointer;font-size:11px;padding:0 2px;">🗑️</button>`;
     } catch(e){
       el.innerHTML=`<span>❌</span><span style="flex:1;color:var(--rs);font-size:10px;">${file.name} (업로드 실패)</span>`;
       console.warn('파일 업로드 오류:', e.message);
@@ -1551,12 +1563,18 @@ function renderFolders(folders){
       <div id="fl-${fid}">${(folder.files||[]).map(f=>{
         const path=f.path||''; const name=f.name||f;
         const url=path?supa.storage.from('jy-files').getPublicUrl(path).data.publicUrl:'';
-        return `<div class="ffile" data-path="${path}" data-name="${name}" style="font-size:10px;color:var(--tx2);padding:4px 0;border-bottom:1px solid var(--bd);display:flex;gap:6px;align-items:center;"><span>📄</span>${url?`<a href="${url}" target="_blank" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ac);text-decoration:none;">${name}</a><button onclick="deleteFile('${path}',this.closest('.ffile'))" style="background:none;border:none;color:var(--rs);cursor:pointer;font-size:11px;padding:0 2px;">🗑️</button>`:`<span style="flex:1;">${name}</span>`}</div>`;
+        return `<div class="ffile" data-path="${path}" data-name="${name}" style="font-size:10px;color:var(--tx2);padding:4px 0;border-bottom:1px solid var(--bd);display:flex;gap:6px;align-items:center;"><span>📄</span>${url?`<a href="#" onclick="openFile('${path}');return false;" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ac);text-decoration:none;">${name}</a><button onclick="deleteFile('${path}',this.closest('.ffile'))" style="background:none;border:none;color:var(--rs);cursor:pointer;font-size:11px;padding:0 2px;">🗑️</button>`:`<span style="flex:1;">${name}</span>`}</div>`;
       }).join('')}</div>`;
     grid.appendChild(div);
   });
 }
 
+async function openFile(path){
+  const w=window.open('','_blank');
+  const {data,error}=await supa.storage.from('jy-files').createSignedUrl(path,300);
+  if(error||!data){ if(w) w.close(); alert('파일을 열 수 없습니다: '+(error?error.message:'')); return; }
+  if(w) w.location=data.signedUrl; else window.location=data.signedUrl;
+}
 function closeModal(id){document.getElementById(id).classList.remove('on');}
 function openNewTypeModal(){ if(isGuest){alert('게스트 모드에서는 사용할 수 없습니다.');return;}document.getElementById('modal-new-type').classList.add('on');}
 function closeClientModal(){lockAll();closeModal('modal-client');}
@@ -2672,7 +2690,7 @@ async function importXlsx(input){
     </select>
     <button class="btn btn-p" onclick="openAdInputModal()">+ 수동 입력</button>
     <label class="btn btn-g" style="cursor:pointer">📂 CSV 업로드<input type="file" accept=".csv,.xlsx" style="display:none" onchange="handleAdCsvUpload(event)"></label>
-    <button class="btn btn-r" style="margin-left:auto" onclick="if(confirm('전체 광고 데이터를 삭제하시겠습니까?')){fetch(LANDING_URL+'/rest/v1/ad_stats?id=neq.00000000-0000-0000-0000-000000000000',{method:'DELETE',headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+LANDING_KEY}}).then(()=>{adData=[];renderAdStats();})}">초기화</button>
+    <button class="btn btn-r" style="margin-left:auto" onclick="if(confirm('전체 광고 데이터를 삭제하시겠습니까?')){fetch(LANDING_URL+'/rest/v1/ad_stats?id=neq.00000000-0000-0000-0000-000000000000',{method:'DELETE',headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+AUTH_TOKEN}}).then(()=>{adData=[];renderAdStats();})}">초기화</button>
   </div>
   <div class="stats stats-6" style="margin-bottom:20px">
     <div class="stat c-ac"><div class="stat-lbl">총 광고비</div><div class="stat-val" id="ad-s-spend">0<span class="stat-unit">원</span></div></div>
@@ -2751,7 +2769,7 @@ let allLandingData = []; // 광고 성과 DB수 계산용 (삭제/휴지통 포�
 async function fetchAllLandingForAd() {
   try {
     const res = await fetch(LANDING_URL+'/rest/v1/landing_inquiries?order=created_at.desc&limit=1000', {
-      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+LANDING_KEY }
+      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+AUTH_TOKEN }
     });
     allLandingData = await res.json();
     if(document.getElementById('page-adstats')?.classList.contains('on')) renderAdStats();
@@ -2761,7 +2779,7 @@ async function fetchAllLandingForAd() {
 async function fetchLandingData() {
   try {
     const res = await fetch(LANDING_URL+'/rest/v1/landing_inquiries?order=created_at.desc&is_deleted=eq.false&limit=1000', {
-      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+LANDING_KEY }
+      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+AUTH_TOKEN }
     });
     landingData = await res.json();
     renderLandingTable();
@@ -2834,7 +2852,7 @@ async function saveLandingManual() {
     const res = await fetch(url, {
       method: landingEditId ? 'PATCH' : 'POST',
       headers: {
-        'apikey': LANDING_KEY, 'Authorization': 'Bearer '+LANDING_KEY,
+        'apikey': LANDING_KEY, 'Authorization': 'Bearer '+AUTH_TOKEN,
         'Content-Type': 'application/json', 'Prefer': 'return=minimal'
       },
       body: JSON.stringify(payload)
@@ -2850,17 +2868,17 @@ async function saveLandingManual() {
 }
 
 // 페이지 로드시 배지 자동 카운트
-(async function initLandingBadge() {
+async function initLandingBadge() {
   try {
     const res = await fetch(LANDING_URL+'/rest/v1/landing_inquiries?select=id&is_deleted=eq.false', {
-      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+LANDING_KEY }
+      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+AUTH_TOKEN }
     });
     const data = await res.json();
     const badge = document.getElementById('badge-landing');
     if(badge && Array.isArray(data)) badge.textContent = data.length;
   } catch(e) {}
   fetchTrashBadge();
-})();
+}
 
 function renderLandingTable() {
   const search = (document.getElementById('landing-search')?.value||'').toLowerCase();
@@ -2921,7 +2939,7 @@ function renderLandingTable() {
 async function updateLandingStatus(id, status) {
   await fetch(LANDING_URL+'/rest/v1/landing_inquiries?id=eq.'+id, {
     method:'PATCH',
-    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+LANDING_KEY,'Content-Type':'application/json'},
+    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+AUTH_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify({status})
   });
   // 2차심사예정 선택 시 캘린더 등록 모달
@@ -2986,7 +3004,7 @@ async function updateLandingMemo(id, memo) {
   if(row) row.memo = memo;
   await fetch(LANDING_URL+'/rest/v1/landing_inquiries?id=eq.'+id, {
     method:'PATCH',
-    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+LANDING_KEY,'Content-Type':'application/json'},
+    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+AUTH_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify({memo})
   });
 }
@@ -2995,7 +3013,7 @@ async function deleteLandingRow(id) {
   if(!confirm('이 접수 건을 휴지통으로 이동하시겠습니까?\n(휴지통에서 복구할 수 있습니다)')) return;
   await fetch(LANDING_URL+'/rest/v1/landing_inquiries?id=eq.'+id, {
     method:'PATCH',
-    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+LANDING_KEY,'Content-Type':'application/json'},
+    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+AUTH_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify({is_deleted:true})
   });
   await fetchLandingData();
@@ -3024,7 +3042,7 @@ let trashData = [];
 async function fetchTrashData() {
   try {
     const res = await fetch(LANDING_URL+'/rest/v1/landing_inquiries?order=created_at.desc&is_deleted=eq.true', {
-      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+LANDING_KEY }
+      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+AUTH_TOKEN }
     });
     trashData = await res.json();
     renderTrashTable();
@@ -3036,7 +3054,7 @@ async function fetchTrashData() {
 async function fetchTrashBadge() {
   try {
     const res = await fetch(LANDING_URL+'/rest/v1/landing_inquiries?select=id&is_deleted=eq.true', {
-      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+LANDING_KEY }
+      headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+AUTH_TOKEN }
     });
     const data = await res.json();
     const badge = document.getElementById('badge-trash');
@@ -3075,14 +3093,14 @@ async function restoreLandingRow(id) {
   if(!confirm('이 접수 건을 복구하시겠습니까?')) return;
   await fetch(LANDING_URL+'/rest/v1/landing_inquiries?id=eq.'+id, {
     method:'PATCH',
-    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+LANDING_KEY,'Content-Type':'application/json'},
+    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+AUTH_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify({is_deleted:false})
   });
   await fetchTrashData();
   fetchTrashBadge();
   // 랜딩 배지도 갱신
   const res = await fetch(LANDING_URL+'/rest/v1/landing_inquiries?select=id&is_deleted=eq.false', {
-    headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+LANDING_KEY }
+    headers: { 'apikey': LANDING_KEY, 'Authorization': 'Bearer '+AUTH_TOKEN }
   });
   const data = await res.json();
   const badge = document.getElementById('badge-landing');
@@ -3093,7 +3111,7 @@ async function hardDeleteLandingRow(id) {
   if(!confirm('완전히 삭제합니다.\n이 작업은 되돌릴 수 없습니다!')) return;
   await fetch(LANDING_URL+'/rest/v1/landing_inquiries?id=eq.'+id, {
     method:'DELETE',
-    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+LANDING_KEY}
+    headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+AUTH_TOKEN}
   });
   await fetchTrashData();
 }
@@ -3104,7 +3122,7 @@ async function confirmEmptyTrash() {
   await Promise.all(trashData.map(r =>
     fetch(LANDING_URL+'/rest/v1/landing_inquiries?id=eq.'+r.id, {
       method:'DELETE',
-      headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+LANDING_KEY}
+      headers:{'apikey':LANDING_KEY,'Authorization':'Bearer '+AUTH_TOKEN}
     })
   ));
   await fetchTrashData();
@@ -3148,7 +3166,7 @@ let adData = [];
 async function fetchAdData(){
   try {
     const r = await fetch(LANDING_URL+'/rest/v1/ad_stats?order=date.desc&limit=1000', {
-      headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY }
+      headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN }
     });
     adData = await r.json();
     renderAdStats();
@@ -3183,7 +3201,7 @@ async function saveAdInput(){
   try {
     await fetch(LANDING_URL+'/rest/v1/ad_stats', {
       method:'POST',
-      headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY, 'Content-Type':'application/json', 'Prefer':'resolution=merge-duplicates' },
+      headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN, 'Content-Type':'application/json', 'Prefer':'resolution=merge-duplicates' },
       body: JSON.stringify(row)
     });
     closeAdInputModal();
@@ -3290,7 +3308,7 @@ async function deleteAdRow(idx){
   try {
     await fetch(LANDING_URL+'/rest/v1/ad_stats?date=eq.'+row.date+'&media=eq.'+encodeURIComponent(row.media), {
       method:'DELETE',
-      headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY }
+      headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN }
     });
     fetchAdData();
   } catch(e){ alert('삭제 실패: '+e.message); }
@@ -3363,7 +3381,7 @@ function parseAdRows(rows){
   if(!added){ alert('업로드할 데이터가 없습니다.'); return; }
   fetch(LANDING_URL+'/rest/v1/ad_stats', {
     method:'POST',
-    headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY, 'Content-Type':'application/json', 'Prefer':'resolution=merge-duplicates' },
+    headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN, 'Content-Type':'application/json', 'Prefer':'resolution=merge-duplicates' },
     body: JSON.stringify(rows_to_upsert)
   }).then(()=>{ fetchAdData(); alert(`${added}건 업로드 완료!`); })
     .catch(e=>alert('업로드 실패: '+e.message));
@@ -3380,8 +3398,8 @@ let expEditId = null;
 async function fetchCarIncome(){
   try {
     const [r1, r2] = await Promise.all([
-      fetch(LANDING_URL+'/rest/v1/car_income?order=date.desc&limit=1000', { headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY }}),
-      fetch(LANDING_URL+'/rest/v1/extra_expense?order=date.desc&limit=1000', { headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY }})
+      fetch(LANDING_URL+'/rest/v1/car_income?order=date.desc&limit=1000', { headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN }}),
+      fetch(LANDING_URL+'/rest/v1/extra_expense?order=date.desc&limit=1000', { headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN }})
     ]);
     carData = await r1.json();
     expenseData = await r2.json();
@@ -3529,13 +3547,13 @@ async function saveCarIncome(){
     if(carEditId){
       await fetch(LANDING_URL+'/rest/v1/car_income?id=eq.'+carEditId, {
         method:'PATCH',
-        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
+        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
         body: JSON.stringify(payload)
       });
     } else {
       await fetch(LANDING_URL+'/rest/v1/car_income', {
         method:'POST',
-        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
+        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
         body: JSON.stringify(payload)
       });
     }
@@ -3564,7 +3582,7 @@ async function saveCarIncome(){
         };
         await fetch(LANDING_URL+'/rest/v1/car_income', {
           method:'POST',
-          headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
+          headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
           body: JSON.stringify(fPayload)
         });
       }
@@ -3596,7 +3614,7 @@ function registerContractTodos(customer, carName, contractType, expiryDate){
 async function deleteCarIncome(id){
   if(!confirm('삭제하시겠습니까?')) return;
   await fetch(LANDING_URL+'/rest/v1/car_income?id=eq.'+id, {
-    method:'DELETE', headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY }
+    method:'DELETE', headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN }
   });
   fetchCarIncome();
 }
@@ -3661,13 +3679,13 @@ async function saveExpense(){
     if(expEditId){
       await fetch(LANDING_URL+'/rest/v1/extra_expense?id=eq.'+expEditId, {
         method:'PATCH',
-        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
+        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
         body: JSON.stringify(payload)
       });
     } else {
       await fetch(LANDING_URL+'/rest/v1/extra_expense', {
         method:'POST',
-        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
+        headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN, 'Content-Type':'application/json', 'Prefer':'return=minimal' },
         body: JSON.stringify(payload)
       });
     }
@@ -3679,7 +3697,7 @@ async function saveExpense(){
 async function deleteExpense(id){
   if(!confirm('삭제하시겠습니까?')) return;
   await fetch(LANDING_URL+'/rest/v1/extra_expense?id=eq.'+id, {
-    method:'DELETE', headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+LANDING_KEY }
+    method:'DELETE', headers:{ 'apikey':LANDING_KEY, 'Authorization':'Bearer '+AUTH_TOKEN }
   });
   fetchCarIncome();
 }
