@@ -123,6 +123,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;}
     <div class="login-err" id="login-err"></div>
     <input class="login-inp" type="email" id="login-email" placeholder="이메일" autocomplete="username">
     <input class="login-inp" type="password" id="login-pw" placeholder="비밀번호" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+    <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2);margin:-4px 0 12px;cursor:pointer;"><input type="checkbox" id="login-remember"> 이메일 기억하기</label>
     <button class="login-btn login-btn-admin" onclick="doLogin()">🔐 관리자로 로그인</button>
   </div>
 </div>
@@ -894,6 +895,7 @@ async function doLogin(){
     document.getElementById('login-pw').focus();
     return;
   }
+  if(document.getElementById('login-remember').checked) localStorage.setItem('jy_login_email', email); else localStorage.removeItem('jy_login_email');
   AUTH_TOKEN=data.session.access_token;
   document.getElementById('login-page').style.display='none';
   document.getElementById('guest-badge').style.display='none';
@@ -938,6 +940,12 @@ window.addEventListener('load', async () => {
     await startApp();
   } else {
     sessionStorage.removeItem('jy_auth');
+    const savedEmail = localStorage.getItem('jy_login_email');
+    if(savedEmail){
+      document.getElementById('login-email').value = savedEmail;
+      document.getElementById('login-remember').checked = true;
+      document.getElementById('login-pw').focus();
+    }
   }
 });
 
