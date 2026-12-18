@@ -141,6 +141,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;}
     <label class="btn btn-d" style="cursor:pointer;">📥 복원<input type="file" accept=".json" style="display:none;" onchange="doRestore(this)"></label>
     <label class="btn btn-g" style="cursor:pointer;">📂 엑셀 가져오기<input type="file" id="inp-xlsx" accept=".xlsx,.xls" multiple style="display:none;" onchange="importXlsx(this)"></label>
     <button class="btn btn-p" onclick="openNewTypeModal()">+ 새 고객 등록</button>
+    <button class="btn btn-d" onclick="doLogout()">🔓 로그아웃</button>
   </div>
 </div>
 
@@ -789,7 +790,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;}
 /* ====== Supabase 설정 ====== */
 const SUPA_URL = 'https://lxascfdyqxywzvwmldhs.supabase.co';
 const SUPA_KEY = 'sb_publishable_nHtIr-pb90c51W3j2kXvzw_AO45-BEc';
-const supa = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true } });
+const supa = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { storage: window.localStorage, persistSession: true, autoRefreshToken: true } });
 let AUTH_TOKEN = '';
 supa.auth.onAuthStateChange((ev, s) => { AUTH_TOKEN = s ? s.access_token : ''; });
 
@@ -904,6 +905,14 @@ async function doLogin(){
   await startApp();
 }
 
+async function doLogout(){
+  if(!confirm('로그아웃하시겠습니까?')) return;
+  try { await supa.auth.signOut(); } catch(e) {}
+  Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k));
+  sessionStorage.removeItem('jy_auth');
+  location.reload();
+}
+
 function applyGuestMode(){
   // 수정/저장/삭제/추가 버튼 숨김
   const selectors=[
@@ -930,7 +939,7 @@ function applyGuestMode(){
 }
 
 window.addEventListener('load', async () => {
-  // 세션 복원 (탭을 닫으면 로그인이 풀림)
+  // 세션 복원 (로그아웃 버튼을 누르기 전까지 로그인 유지)
   const {data:{session}} = await supa.auth.getSession();
   if(session){
     AUTH_TOKEN=session.access_token;
