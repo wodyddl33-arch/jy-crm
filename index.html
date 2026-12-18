@@ -317,6 +317,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;}
       <option value="">전체 상태</option>
       <option>신규</option>
       <option>부재</option>
+      <option>통화완료·보류</option>
+      <option>재통화 예정</option>
       <option>1차심사완료</option>
       <option>2차심사예정</option>
       <option>검토중</option>
@@ -465,6 +467,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;}
           <select id="la-status">
             <option>신규</option>
             <option>부재</option>
+            <option>통화완료·보류</option>
+            <option>재통화 예정</option>
             <option>1차심사완료</option>
             <option>2차심사예정</option>
             <option>검토중</option>
@@ -793,6 +797,22 @@ const SUPA_KEY = 'sb_publishable_nHtIr-pb90c51W3j2kXvzw_AO45-BEc';
 const supa = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { storage: window.localStorage, persistSession: true, autoRefreshToken: true } });
 let AUTH_TOKEN = '';
 supa.auth.onAuthStateChange((ev, s) => { AUTH_TOKEN = s ? s.access_token : ''; });
+// 데이터 저장·조회 직전에 로그인 토큰을 새로 받고, 저장 실패 시 알림 (오래 열어 둔 창에서 조용히 저장 안 되던 문제 방지)
+const _origFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : ((input && input.url) || '');
+  if (url.startsWith(SUPA_URL + '/rest/v1/') && init && init.headers && !(init.headers instanceof Headers) && init.headers.Authorization) {
+    try {
+      const { data: { session } } = await supa.auth.getSession();
+      if (session) { AUTH_TOKEN = session.access_token; init = { ...init, headers: { ...init.headers, Authorization: 'Bearer ' + AUTH_TOKEN } }; }
+    } catch (e) {}
+    const res = await _origFetch(input, init);
+    const method = (init.method || 'GET').toUpperCase();
+    if (!res.ok && method !== 'GET') alert('저장하지 못했습니다 (오류 ' + res.status + ').\n새로고침 후 다시 로그인해서 다시 입력해 주세요.');
+    return res;
+  }
+  return _origFetch(input, init);
+};
 
 /* ====== 로컬 fallback DB ====== */
 const DB = {
@@ -2914,7 +2934,7 @@ function renderLandingTable() {
     tbody.innerHTML='<tr><td colspan="13" style="text-align:center;color:var(--tx3);padding:40px">접수된 데이터가 없습니다</td></tr>';
     return;
   }
-  const opts = ['신규','부재','1차심사완료','2차심사예정','검토중','불량'];
+  const opts = ['신규','부재','통화완료·보류','재통화 예정','1차심사완료','2차심사예정','검토중','불량'];
   const srcLabel = (s) => {
     if(s==='meta_정책자금') return '<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#1877F2;color:#fff;white-space:nowrap">메타_정책</span>';
     if(s==='meta_장기렌트') return '<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#1877F2;color:#fff;white-space:nowrap">메타_렌트</span>';
@@ -2941,7 +2961,7 @@ function renderLandingTable() {
         ${opts.map(s=>`<option ${r.status===s?'selected':''}>${s}</option>`).join('')}</select></td>
       <td>
         <textarea style="background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--tx);width:100%;min-height:80px;resize:vertical;font-family:inherit"
-          placeholder="메모" onblur="updateLandingMemo('${r.id}',this.value)">${r.memo||''}</textarea>
+          placeholder="메모 (입력하면 자동 저장)" oninput="queueLandingMemo('${r.id}',this.value)" onblur="updateLandingMemo('${r.id}',this.value)">${r.memo||''}</textarea>
       </td>
       <td style="text-align:center">
         <button class="btn btn-sm" style="font-size:10px;padding:3px 6px" onclick="openLandingAddModal('${r.id}')">수정</button>
@@ -3016,7 +3036,14 @@ function confirm2chaCalendar() {
   alert(`✅ ${dateStr} 캘린더에 등록되었습니다!\n"${todoText}"`);
 }
 
+const _memoTimers = {};
+function queueLandingMemo(id, memo) {
+  clearTimeout(_memoTimers[id]);
+  _memoTimers[id] = setTimeout(() => updateLandingMemo(id, memo), 1200);
+}
+
 async function updateLandingMemo(id, memo) {
+  clearTimeout(_memoTimers[id]);
   const row = landingData.find(r=>r.id===id);
   if(row) row.memo = memo;
   await fetch(LANDING_URL+'/rest/v1/landing_inquiries?id=eq.'+id, {
